@@ -33,6 +33,8 @@ jobs:
 
 Only declare extra dependencies that the application actually uses. Supported names are `pack-utilities`, `disgust`, `jsonc-ui`, `script-app` and `simple-clipboard`. `disgust` implies `pack-utilities`; `script-app` implies `jsonc-ui`. The `prepare` command clones and publishes the six desktop framework libraries in dependency order, then clones and publishes selected extra dependencies. The separate portable reactivity library is not part of desktop CI. CI sets `ORG_GRADLE_PROJECT_useLocalSources=false` to avoid accidentally depending on a developer's adjacent checkout.
 
+**Deprecated:** `jsonc-ui` and `script-app` are legacy aliases kept only for existing JSONC applications. `megalodonte-jsonc-ui` receives no fixes; new and migrated projects must use native mode.
+
 The `dependencies` input accepts registered aliases, not repository URLs or
 Maven coordinates. For example, `disgust` maps to the public
 [`disgust-components`](https://github.com/eliezer-dev-software-enginner/disgust-components)

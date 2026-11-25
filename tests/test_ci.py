@@ -30,7 +30,7 @@ class CiTests(unittest.TestCase):
         self.assertEqual(
             [call.args[0] for call in checkout.call_args_list],
             [
-                *FRAMEWORK_LIBRARIES,
+                *(repository for repository, _ in FRAMEWORK_LIBRARIES),
                 "pack-utilities",
                 "disgust-components",
                 "megalodonte-simple-clipboard",

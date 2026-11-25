@@ -11,13 +11,14 @@ from .config import load_config
 
 OWNER = "eliezer-dev-software-enginner"
 
+# Repository names stay unsuffixed; checkouts use the published -desktop names.
 FRAMEWORK_LIBRARIES = (
-    "megalodonte-core",
-    "megalodonte-base-desktop",
-    "megalodonte-reactivity",
-    "megalodonte-theme",
-    "megalodonte-router",
-    "megalodonte-components",
+    ("megalodonte-core", "megalodonte-core"),
+    ("megalodonte-base", "megalodonte-base-desktop"),
+    ("megalodonte-reactivity", "megalodonte-reactivity-desktop"),
+    ("megalodonte-theme", "megalodonte-theme"),
+    ("megalodonte-router", "megalodonte-router-desktop"),
+    ("megalodonte-components", "megalodonte-components-desktop"),
 )
 
 DEPENDENCIES = {
@@ -75,8 +76,8 @@ def prepare(workspace: Path, dependencies: list[str]):
 
     workspace.mkdir(parents=True, exist_ok=True)
 
-    for repository in FRAMEWORK_LIBRARIES:
-        directory = workspace / repository
+    for repository, checkout_name in FRAMEWORK_LIBRARIES:
+        directory = workspace / checkout_name
         clone(repository, directory)
 
         wrapper = (
