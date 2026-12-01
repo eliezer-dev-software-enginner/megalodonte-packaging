@@ -106,4 +106,4 @@ Tests cover configuration, Windows/Linux command construction, staging, classpat
 
 ## License
 
-No license file or license declaration is included in this repository. Confirm the intended license with the project maintainer before distributing or reusing the code.
+This project is licensed under the [MIT License](LICENSE).
