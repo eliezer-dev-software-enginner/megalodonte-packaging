@@ -53,13 +53,13 @@ class CiTests(unittest.TestCase):
             ["test", "publishToMavenLocal"],
         )
 
-        # Disgust must also publish its icons module.
+        # Disgust must also publish its nested icons module.
         disgust_tasks = run.call_args_list[
             len(FRAMEWORK_LIBRARIES) + 1
         ].args[0]
 
         self.assertIn(
-            ":disgust-icons:publishToMavenLocal",
+            ":desktop:icons:publishToMavenLocal",
             disgust_tasks,
         )
 
