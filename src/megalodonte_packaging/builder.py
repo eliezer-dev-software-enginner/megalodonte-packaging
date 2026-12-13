@@ -243,10 +243,12 @@ class Packager:
         command.extend(self.profile.get("jpackage_args", []))
         return command
 
-    def preflight(self, kind: str, *, app_image: Path | None = None):
-        pack_only = kind == "msix" and app_image is not None
+    def preflight(self, kind: str, *, app_image: Path | None = None, refresh_app: bool = False):
+        if refresh_app and (kind != "msix" or app_image is None):
+            raise ValueError("--refresh-app requires --app-image and msix")
+        pack_only = kind == "msix" and app_image is not None and not refresh_app
         if kind == "msix":
-            if not pack_only and self.platform != "windows":
+            if not pack_only and self.platform != "windows" and not refresh_app:
                 raise ValueError("Build MSIX on Windows, or pass --app-image with an existing Windows application image")
         elif (kind == "msi" and self.platform != "windows") or (kind in ("deb", "flatpak", "appimage") and self.platform != "linux"):
             raise ValueError("Build MSI on Windows and DEB/Flatpak/AppImage on Linux; cross-packaging is not supported")
@@ -265,7 +267,9 @@ class Packager:
             logo = self.msix_logo()
             if not logo.is_file():
                 raise ValueError(f"MSIX logo does not exist: {logo}")
-            if not pack_only:
+            if refresh_app:
+                self.validate_refresh_base(Path(app_image).expanduser().resolve())
+            elif not pack_only:
                 if not (self.javafx_dir() / "lib/javafx.controls.jar").is_file():
                     raise ValueError(f"JavaFX SDK {self.config.javafx_version} is missing javafx.controls.jar")
                 icon = self.config.app.get("icon_windows")
@@ -398,6 +402,98 @@ class Packager:
             return [str(packer), "pack", "-d", str(source), "-p", str(output)]
         return [str(packer), "pack", "/d", str(source), "/p", str(output)]
 
+    @staticmethod
+    def app_image_release(image: Path) -> dict[str, str]:
+        release = image / "runtime/release"
+        if not release.is_file():
+            raise ValueError("MSIX base image lacks runtime/release; build it on Windows with jpackage")
+        result = {}
+        for line in release.read_text(encoding="utf-8", errors="replace").splitlines():
+            key, separator, value = line.partition("=")
+            if separator:
+                result[key.strip()] = value.strip().strip('"')
+        return result
+
+    @staticmethod
+    def java_major(version: str) -> int:
+        match = re.match(r"(\d+)", version)
+        if not match:
+            raise ValueError(f"Cannot determine the Java version from {version!r}")
+        return int(match.group(1))
+
+    def local_java_version(self) -> str:
+        release = Path(self.java_home()) / "release"
+        if release.is_file():
+            for line in release.read_text(encoding="utf-8", errors="replace").splitlines():
+                key, separator, value = line.partition("=")
+                if separator and key.strip() == "JAVA_VERSION":
+                    return value.strip().strip('"')
+        result = subprocess.run([self.tool("java"), "-version"], capture_output=True, text=True, check=False)
+        match = re.search(r'version "([^"]+)"', result.stdout + result.stderr)
+        if not match:
+            raise ValueError("Cannot determine the local Java version")
+        return match.group(1)
+
+    def validate_refresh_base(self, image: Path):
+        if not image.is_dir():
+            raise ValueError(f"Application image not found: {image}")
+        release = self.app_image_release(image)
+        modules = release.get("MODULES", "").split()
+        if "javafx.controls" not in modules:
+            raise ValueError("MSIX base image runtime does not contain javafx.controls")
+        base_version = release.get("JAVA_VERSION", "")
+        if not base_version:
+            raise ValueError("MSIX base image has no JAVA_VERSION in runtime/release")
+        base_major = self.java_major(base_version)
+        local_major = self.java_major(self.local_java_version())
+        if base_major != local_major:
+            raise ValueError(f"MSIX base image uses Java {base_major} but the local JDK is Java {local_major}; build a new base image on Windows")
+        configurations = list((image / "app").glob("*.cfg"))
+        if len(configurations) != 1:
+            raise ValueError("MSIX base image must contain exactly one app/*.cfg launcher configuration")
+
+    def refresh_app_payload(self, staging: Path, input_dir: Path):
+        configurations = list((staging / "app").glob("*.cfg"))
+        if len(configurations) != 1:
+            raise ValueError("MSIX base image must contain exactly one app/*.cfg launcher configuration")
+        configuration = configurations[0]
+        staged = sorted(path.name for path in input_dir.glob("*.jar"))
+        if "app.jar" not in staged:
+            raise ValueError("Staged application input has no app.jar")
+        for obsolete in (staging / "app").glob("*.jar"):
+            obsolete.unlink()
+        for name in staged:
+            shutil.copy2(input_dir / name, staging / "app" / name)
+        sections: dict[str, list[str]] = {}
+        order: list[str] = []
+        current = None
+        for line in configuration.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                current = stripped
+                if current not in sections:
+                    sections[current] = []
+                    order.append(current)
+            elif current is not None and stripped:
+                sections[current].append(stripped)
+        if "[Application]" not in sections:
+            raise ValueError("MSIX base image launcher configuration has no [Application] section")
+        application = [line for line in sections["[Application]"] if not line.startswith("app.classpath")]
+        classpath = [f"app.classpath=$APPDIR\\{name}" for name in staged if name != "app.jar"]
+        sections["[Application]"] = ["app.classpath=$APPDIR\\app.jar", *classpath, *application]
+        if "[JavaOptions]" in sections:
+            sections["[JavaOptions]"] = [
+                f"java-options=-Djpackage.app-version={self.config.version}"
+                if line.startswith("java-options=-Djpackage.app-version=") else line
+                for line in sections["[JavaOptions]"]
+            ]
+        lines = []
+        for section in order:
+            lines.append(section)
+            lines.extend(sections[section])
+            lines.append("")
+        configuration.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+
     def msix_executable(self, image: Path) -> str:
         preferred = f"{self.config.name}.exe"
         if (image / preferred).is_file():
@@ -479,13 +575,22 @@ class Packager:
         ]
         return "\n".join(lines)
 
-    def build_msix(self, work: Path, *, app_image: Path | None = None, skip_build=False, smoke=False,
-                   keep_work=False, open_folder=False) -> Path:
+    def build_msix(self, work: Path, *, app_image: Path | None = None, refresh_app: bool = False, skip_build=False,
+                   smoke=False, keep_work=False, open_folder=False) -> Path:
+        if refresh_app and app_image is None:
+            raise ValueError("--refresh-app requires --app-image")
         if app_image is not None:
             source_image = Path(app_image).expanduser().resolve()
             if not source_image.is_dir():
                 raise ValueError(f"Application image not found: {source_image}")
-            environment = dict(os.environ)
+            if refresh_app:
+                self.validate_refresh_base(source_image)
+                if not skip_build:
+                    self.run(self.gradle_command(), env=self.environment())
+                self.prepare_input(work)
+                environment = self.environment()
+            else:
+                environment = dict(os.environ)
         else:
             if not skip_build:
                 self.run(self.gradle_command(), env=self.environment())
@@ -504,6 +609,8 @@ class Packager:
             environment = self.environment()
         staging = work / "msix"
         shutil.copytree(source_image, staging)
+        if refresh_app:
+            self.refresh_app_payload(staging, work / "input")
         executable = self.msix_executable(staging)
         (staging / "AppxManifest.xml").write_text(self.msix_manifest(executable), encoding="utf-8")
         assets = staging / "Assets"
@@ -546,15 +653,17 @@ class Packager:
             except subprocess.TimeoutExpired:
                 process.kill(); process.wait()
 
-    def package(self, kind: str, *, skip_build=False, smoke=False, open_folder=False, keep_work=False, install_flatpak=False, app_image: Path | None = None) -> Path:
+    def package(self, kind: str, *, skip_build=False, smoke=False, open_folder=False, keep_work=False, install_flatpak=False, app_image: Path | None = None, refresh_app: bool = False) -> Path:
         if app_image is not None and kind != "msix":
             raise ValueError("--app-image is supported only for msix")
-        self.preflight(kind, app_image=app_image)
+        if refresh_app and (kind != "msix" or app_image is None):
+            raise ValueError("--refresh-app requires --app-image and msix")
+        self.preflight(kind, app_image=app_image, refresh_app=refresh_app)
         work = self.workspace(kind)
         self.remove_workspace(work)
         if kind == "msix":
-            return self.build_msix(work, app_image=app_image, skip_build=skip_build, smoke=smoke,
-                                   keep_work=keep_work, open_folder=open_folder)
+            return self.build_msix(work, app_image=app_image, refresh_app=refresh_app, skip_build=skip_build,
+                                   smoke=smoke, keep_work=keep_work, open_folder=open_folder)
         if not skip_build:
             self.run(self.gradle_command(), env=self.environment())
         self.prepare_input(work)

@@ -78,6 +78,16 @@ ln -sf "$PWD/.vs/bin/makemsix" ~/.local/bin/makemsix
 
 The `--pack` flag is required; without it the binary has no `pack` command. With ICU 78 or newer the build also needs `CMAKE_CXX_STANDARD 17` in both `CMakeLists.txt` and `lib/xerces/CMakeLists.txt`, because the ICU headers use `std::is_same_v` and `std::u16string_view`; the upstream C++14 default fails to compile.
 
+## Reusing a Windows application image
+
+`build msix --app-image DIR` only packs an image produced elsewhere. When the application code changed but the Windows runtime did not, add `--refresh-app` to rebuild the JARs on the current host and replace `DIR/app/` before packing, keeping `DIR/runtime/` and the launcher executable:
+
+```sh
+megalodonte-package --project . build msix --app-image /path/to/windows-app-image --refresh-app
+```
+
+The refresh requires an image with `runtime/release` and exactly one `app/*.cfg`. It refuses an image whose runtime lacks `javafx.controls` or whose Java major version differs from the local JDK. The launcher classpath is regenerated from the staged JARs, JavaFX JARs are excluded, `jpackage.app-version` is updated to the current version and the other `[JavaOptions]` entries are preserved. The runtime still comes from the base image, so recreate that image on Windows whenever the JDK or JavaFX version changes.
+
 ## Build modes
 
 - `fat-jar`: one application JAR, usually built with Shadow.

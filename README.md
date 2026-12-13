@@ -33,6 +33,7 @@ megalodonte-package --project . build deb
 megalodonte-package --project . build msi --dry-run --platform windows
 megalodonte-package --project . build msix --dry-run --platform windows
 megalodonte-package --project . build msix --app-image /path/to/windows-app-image
+megalodonte-package --project . build msix --app-image /path/to/windows-app-image --refresh-app
 ```
 
 Use an absolute application path from any working directory:
@@ -54,12 +55,13 @@ megalodonte-package --project . build msi
 megalodonte-package --project . build msi --profile store
 megalodonte-package --project . build msix
 megalodonte-package --project . build msix --app-image /path/to/windows-app-image
+megalodonte-package --project . build msix --app-image /path/to/windows-app-image --refresh-app
 megalodonte-package --project . build flatpak --install-flatpak
 megalodonte-package --project . version patch
 megalodonte-package --project . version release 1.2.0
 ```
 
-Profiles must be declared by the application. `--dry-run` prints commands without building, deleting files or reading credentials. `--platform windows|linux` is available only with `--dry-run`. `--skip-build` reuses a Gradle output; `--smoke-test` briefly launches the generated runtime; `--keep-work` retains staging. `--open` opens the output directory outside CI. `--run` launches an AppImage and writes `dist/appimage-run.log`. `--install-flatpak` explicitly allows local installation; the default only builds. `--app-image` is available only for `msix` and packs an existing Windows application image instead of building a new one.
+Profiles must be declared by the application. `--dry-run` prints commands without building, deleting files or reading credentials. `--platform windows|linux` is available only with `--dry-run`. `--skip-build` reuses a Gradle output; `--smoke-test` briefly launches the generated runtime; `--keep-work` retains staging. `--open` opens the output directory outside CI. `--run` launches an AppImage and writes `dist/appimage-run.log`. `--install-flatpak` explicitly allows local installation; the default only builds. `--app-image` is available only for `msix` and packs an existing Windows application image instead of building a new one. `--refresh-app` rebuilds the application JARs and replaces `app/` in that image while keeping its Windows runtime and launcher; see [reusing a Windows application image](docs/CONFIGURATION.md#reusing-a-windows-application-image).
 
 `version patch` increments `appPatch` in the application's `gradle.properties`. `version release X.Y.Z` sets `appVersion` and resets `appPatch` to zero in that file.
 
