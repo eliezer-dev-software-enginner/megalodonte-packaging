@@ -49,9 +49,46 @@ jpackage_args = []
 
 [flatpak]
 manifest = "flatpak/com.example.App.yml"
+
+# microsoft store - Product identity:
+[microsoft_store]
+identity_name = "Example.Launcher"
+publisher = "CN=11111111-1111-1111-1111-111111111111"
+publisher_display_name = "Example Company"
+# Optional; a PNG copied into the five Microsoft Store asset names.
+# logo = "src/main/resources/icon.png"
+language = "pt-BR"
+architecture = "x64"
 ```
 
 Artifact, staging and output paths resolve from the application root, independent of the invocation directory. Icon paths and JAR globs cannot escape that root. Packaging with `jlink`/`jpackage` requires an external JavaFX SDK; normal Gradle execution and `megalodonte dev` do not. Set the packaging SDK through `javafx.sdk` or `JAVAFX_MODULES_HOME`; the latter must contain `<platform>-<version>/lib`. The variable is named `JAVAFX_MODULES_HOME`, not `JAVAFX_MODULES`. The library also searches ancestor `java_fx_modules` directories in a workspace. `JAVA_HOME` must point to a complete JDK; a path ending in `bin` is normalized. On Windows, a JDK 25 under Program Files is a fallback when Java is not on `PATH`. WiX 3 can be discovered under Program Files or supplied through `WIX_HOME`/`PATH`.
+
+## Microsoft Store identity
+
+`[microsoft_store]` declares the product identity written to `AppxManifest.xml` and the PNG copied into `Assets/`. `identity_name`, `publisher` and `publisher_display_name` are required for `build msix`; the publisher starts with `CN=` or `O=`. `language` defaults to `en-US`, `architecture` to `x64`, and `logo` to a PNG `icon_linux`/`icon_windows`. The packer does not sign the MSIX; Store submission associates the package with the identity registered in Partner Center. `makeappx` (Windows SDK) and `makemsix` are external tools and must be installed and discoverable through `PATH`, `MAKEMSIX` or `MAKEAPPX`. The `megalodonte` CLI writes fictional placeholder values to a new project; replace them before publishing.
+
+Windows runners already have `makeappx` in the installed SDK. To obtain `makemsix` on Linux, build Microsoft's [msix-packaging](https://github.com/microsoft/msix-packaging) with `clang`, `cmake`, `make`, `zlib1g-dev`, `libssl-dev` and `libicu-dev`:
+
+```sh
+git clone https://github.com/microsoft/msix-packaging.git
+cd msix-packaging
+./makelinux.sh --pack --skip-tests --skip-samples
+ln -sf "$PWD/.vs/bin/makemsix" ~/.local/bin/makemsix
+```
+
+The `--pack` flag is required; without it the binary has no `pack` command. With ICU 78 or newer the build also needs `CMAKE_CXX_STANDARD 17` in both `CMakeLists.txt` and `lib/xerces/CMakeLists.txt`, because the ICU headers use `std::is_same_v` and `std::u16string_view`; the upstream C++14 default fails to compile.
+
+## Reusing a Windows application image
+
+`build msix --app-image DIR` only packs an image produced elsewhere. When the application code changed but the Windows runtime did not, add `--refresh-app` to rebuild the JARs on the current host and replace `DIR/app/` before packing, keeping `DIR/runtime/` and the launcher executable:
+
+```sh
+megalodonte-package --project . build msix --app-image /path/to/windows-app-image --refresh-app
+```
+
+The refresh requires an image with `runtime/release` and exactly one `app/*.cfg`. It refuses an image whose runtime lacks `javafx.controls` or whose Java major version differs from the local JDK. The launcher classpath is regenerated from the staged JARs, JavaFX JARs are excluded, `jpackage.app-version` is updated to the current version and the other `[JavaOptions]` entries are preserved. The runtime still comes from the base image, so recreate that image on Windows whenever the JDK or JavaFX version changes.
+
+Applications commonly keep the image under `static/windows/<base>/` and exclude the binaries from Git. Relative `--app-image` paths resolve from the current directory, so run the command from the project root.
 
 ## Build modes
 
@@ -82,7 +119,7 @@ The packaging configuration does not accept `runtime.environment_properties`. Ne
 
 ## Versioning
 
-`appVersion` has three numeric components. A nonnegative `appPatch` in `gradle.properties` adds a fourth business-version component when greater than zero. MSI maps its third installer component to `micro*1000+patch`; `major` and `minor` must be at most 255, the mapped component at most 65535, and `patch` below 1000. Override `installer_version` only with a compatible upgrade strategy. Do not change an already distributed application's `upgrade_uuid` without a migration plan.
+`appVersion` has three numeric components. A nonnegative `appPatch` in `gradle.properties` adds a fourth business-version component when greater than zero. MSI maps its third installer component to `micro*1000+patch`; `major` and `minor` must be at most 255, the mapped component at most 65535, and `patch` below 1000. MSIX uses all four components, `major.minor.micro.patch`, and each must be at most 65535. Override `installer_version` only with a compatible upgrade strategy. Do not change an already distributed application's `upgrade_uuid` without a migration plan.
 
 ## Additional launchers and Flatpak
 

@@ -1,6 +1,6 @@
 # JavaFX client GitHub Actions
 
-The reusable [package-javafx.yml](../.github/workflows/package-javafx.yml) workflow builds MSI on Windows and AppImage and DEB on Linux. A caller supplies its project directory, artifact prefix, optional extra source dependencies, release flag and Linux smoke-test flag.
+The reusable [package-javafx.yml](../.github/workflows/package-javafx.yml) workflow builds MSI and MSIX on Windows and AppImage and DEB on Linux. A caller supplies its project directory, artifact prefix, optional extra source dependencies, release flag and Linux smoke-test flag.
 
 For a new application, create `packaging.toml`, then generate the caller before the first commit. A local script adapter is optional; the shared CLI accepts `--project` directly:
 
@@ -54,7 +54,9 @@ Do not forward application credentials to this workflow. The installer contains 
 
 ## Version and release
 
-For tag builds, `vVERSION` must match the version resolved from `packaging.toml` and `gradle.properties`. With `release: true`, the workflow downloads the platform artifacts and creates or updates a GitHub Release with `.AppImage`, `.deb` and `.msi`. The caller needs `contents: write`. With `release: false`, the workflow only uploads Actions artifacts.
+For tag builds, `vVERSION` must match the version resolved from `packaging.toml` and `gradle.properties`. With `release: true`, the workflow downloads the platform artifacts and creates or updates a GitHub Release with `.AppImage`, `.deb`, `.msi` and `.msix`. The caller needs `contents: write`. With `release: false`, the workflow only uploads Actions artifacts.
+
+MSIX is built on `windows-latest` from the native application image, without an MSI or `msiextract` step. The runner locates `makeappx` in the installed Windows SDK; no extra install step is required. The project must declare `[microsoft_store]` in `packaging.toml`. The generated `.msix` is unsigned; Microsoft Store submission handles the association with the registered identity.
 
 The application repository's workflow references this reusable workflow by a Git ref. For reproducibility, pin that ref to a tag or SHA and set the repository or organization variable `MEGALODONTE_PACKAGING_SOURCE` to a wheel or pip Git URL for the same library revision. Without that variable, Python installs this repository's `main` branch. Public source repositories clone over HTTPS; private repositories require Git authentication configured before `prepare`.
 

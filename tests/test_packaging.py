@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -15,12 +16,7 @@ from megalodonte_packaging.cli import main, bump_version
 
 
 class PackagingTests(unittest.TestCase):
-    def setUp(self):
-        test_root = Path(__file__).resolve().parents[1] / "build/test-temp"
-        test_root.mkdir(parents=True, exist_ok=True)
-        self.temp = tempfile.TemporaryDirectory(dir=test_root)
-        self.root = Path(self.temp.name)
-        (self.root / "packaging.toml").write_text('''schema_version = 1
+    BASE_CONFIG = '''schema_version = 1
 [app]
 name = "Sample"
 version = "1.2.3"
@@ -33,7 +29,14 @@ modules = ["javafx.controls", "jdk.charsets"]
 exclude_natives = ["jfxwebkit.dll"]
 [profiles.store]
 java_options = ["-Dexample.store=true"]
-''', encoding="utf-8")
+'''
+
+    def setUp(self):
+        test_root = Path(__file__).resolve().parents[1] / "build/test-temp"
+        test_root.mkdir(parents=True, exist_ok=True)
+        self.temp = tempfile.TemporaryDirectory(dir=test_root)
+        self.root = Path(self.temp.name)
+        (self.root / "packaging.toml").write_text(self.BASE_CONFIG, encoding="utf-8")
         self.jdk = self.root / "jdk"
         (self.jdk / "bin").mkdir(parents=True)
         (self.jdk / "jmods").mkdir()
@@ -59,6 +62,24 @@ java_options = ["-Dexample.store=true"]
 
     def builder(self, platform="windows", profile="default"):
         return Packager(load_config(self.root), profile, platform)
+
+    def configure_msix(self, name="Sample", description=None, identity="Example.Sample",
+                       publisher="CN=11111111-1111-1111-1111-111111111111",
+                       display="Example Company", language="pt-BR"):
+        text = self.BASE_CONFIG
+        if name != "Sample":
+            text = text.replace('name = "Sample"', f'name = "{name}"')
+        if description is not None:
+            text = text.replace('main_class = "example.Main"',
+                                f'main_class = "example.Main"\ndescription = "{description}"')
+        (self.root / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        text += ('\n[microsoft_store]\n'
+                 f'identity_name = "{identity}"\n'
+                 f'publisher = "{publisher}"\n'
+                 f'publisher_display_name = "{display}"\n'
+                 'logo = "icon.png"\n'
+                 f'language = "{language}"\n')
+        (self.root / "packaging.toml").write_text(text, encoding="utf-8")
 
     def test_ci_disables_local_composite_builds_on_both_platforms(self):
         with patch.dict(os.environ, {"ORG_GRADLE_PROJECT_useLocalSources": "false"}):
@@ -267,6 +288,234 @@ java_options = ["-Dexample.store=true"]
             with self.assertRaises(RuntimeError) as raised:
                 builder.run(command)
         self.assertNotIn("not-for-logs", str(raised.exception))
+
+    def test_msix_version_uses_four_components_and_store_identity(self):
+        self.configure_msix()
+        (self.root / "gradle.properties").write_text("appPatch=7\n")
+        config = load_config(self.root)
+        self.assertEqual(config.msix_version, "1.2.3.7")
+        manifest = self.builder(platform="windows").msix_manifest("Sample.exe")
+        self.assertIn('Name="Example.Sample"', manifest)
+        self.assertIn('Publisher="CN=11111111-1111-1111-1111-111111111111"', manifest)
+        self.assertIn('Version="1.2.3.7"', manifest)
+        self.assertIn('ProcessorArchitecture="x64"', manifest)
+        self.assertIn("<PublisherDisplayName>Example Company</PublisherDisplayName>", manifest)
+        self.assertIn('<Resource Language="pt-BR" />', manifest)
+        self.assertIn('Executable="Sample.exe"', manifest)
+        self.assertIn('EntryPoint="Windows.FullTrustApplication"', manifest)
+        self.assertIn('<rescap:Capability Name="runFullTrust" />', manifest)
+
+    def test_msix_manifest_escapes_xml_values(self):
+        self.configure_msix(name="Fish & Chips <Demo>", display="A & B <Store>")
+        manifest = self.builder(platform="windows").msix_manifest("App.exe")
+        self.assertIn("<DisplayName>Fish &amp; Chips &lt;Demo&gt;</DisplayName>", manifest)
+        self.assertIn("<PublisherDisplayName>A &amp; B &lt;Store&gt;</PublisherDisplayName>", manifest)
+        self.assertIn('Description="Fish &amp; Chips &lt;Demo&gt;"', manifest)
+
+    def test_msix_section_is_validated(self):
+        self.configure_msix(identity="bad name")
+        with self.assertRaisesRegex(ValueError, "identity_name"):
+            load_config(self.root)
+        self.configure_msix(publisher="not-a-distinguished-name")
+        with self.assertRaisesRegex(ValueError, "publisher"):
+            load_config(self.root)
+
+    def test_msix_packer_lookup_and_command_shape(self):
+        makemsix = self.root / "makemsix"
+        makemsix.touch()
+        with patch.dict(os.environ, {"MAKEMSIX": str(makemsix)}):
+            builder = self.builder(platform="linux")
+            self.assertEqual(builder.msix_packer(), makemsix.resolve())
+            command = builder.msix_pack_command(builder.msix_packer(), self.root / "src", self.root / "out.msix")
+            self.assertEqual(command[1:5], ["pack", "-d", str(self.root / "src"), "-p"])
+        makeappx = self.root / "makeappx.exe"
+        makeappx.touch()
+        with patch.dict(os.environ, {"MAKEAPPX": str(makeappx)}):
+            builder = self.builder(platform="windows")
+            command = builder.msix_pack_command(builder.msix_packer(), self.root / "src", self.root / "out.msix")
+            self.assertEqual(command[1:5], ["pack", "/d", str(self.root / "src"), "/p"])
+
+    def test_msix_preflight_requires_windows_or_an_existing_image(self):
+        self.configure_msix()
+        makemsix = self.root / "makemsix"
+        makemsix.touch()
+        image = self.root / "app-image"
+        image.mkdir()
+        (image / "Sample.exe").touch()
+        with patch.dict(os.environ, {"MAKEMSIX": str(makemsix)}):
+            with self.assertRaisesRegex(ValueError, "MSIX"):
+                self.builder(platform="linux").preflight("msix")
+            self.builder(platform="linux").preflight("msix", app_image=image)
+
+    def test_msix_packs_an_existing_application_image(self):
+        self.configure_msix()
+        image = self.root / "app-image"
+        (image / "app").mkdir(parents=True)
+        (image / "app/demo.jar").touch()
+        (image / "Sample.exe").write_text("launcher")
+        makemsix = self.root / "makemsix"
+        makemsix.touch()
+        builder = self.builder(platform="linux")
+        staged = []
+
+        def run(command, **kwargs):
+            self.assertIn("makemsix", Path(command[0]).name)
+            source = Path(command[command.index("-d") + 1])
+            output = Path(command[command.index("-p") + 1])
+            staged.append(source)
+            manifest = (source / "AppxManifest.xml").read_text()
+            self.assertIn('Executable="Sample.exe"', manifest)
+            self.assertIn('Version="1.2.3.0"', manifest)
+            self.assertEqual({p.name for p in (source / "Assets").iterdir()},
+                             {"StoreLogo.png", "Square44x44Logo.png", "Square150x150Logo.png",
+                              "Wide310x150Logo.png", "Square310x310Logo.png"})
+            output.write_text("msix")
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch.dict(os.environ, {"MAKEMSIX": str(makemsix)}), patch.object(builder, "run", side_effect=run):
+            output = builder.package("msix", app_image=image)
+        self.assertEqual(output, self.root / "dist/Sample-1.2.3.0.msix")
+        self.assertEqual(output.read_text(), "msix")
+        self.assertFalse(builder.workspace("msix").exists())
+        self.assertFalse(staged[0].exists())
+
+    def refresh_base(self, *, java="25.0.5.1", modules=("javafx.controls", "javafx.graphics", "java.base"),
+                     cfg=True):
+        """Build a minimal Windows app image as the base for a payload refresh."""
+        image = self.root / "base-image"
+        shutil.rmtree(image, ignore_errors=True)
+        (image / "runtime").mkdir(parents=True)
+        (image / "runtime/release").write_text(
+            f'JAVA_VERSION="{java}"\nMODULES="{" ".join(modules)}"\n', encoding="utf-8")
+        (image / "Sample.exe").write_text("launcher", encoding="utf-8")
+        (image / "app").mkdir()
+        (image / "app/app.jar").write_bytes(b"old main")
+        (image / "app/obsolete-1.0.jar").write_bytes(b"old dependency")
+        if cfg:
+            (image / "app/Sample.cfg").write_text(
+                "[Application]\n"
+                "app.classpath=$APPDIR\\app.jar\n"
+                "app.mainclass=example.Main\n"
+                "app.classpath=$APPDIR\\obsolete-1.0.jar\n"
+                "\n"
+                "[JavaOptions]\n"
+                "java-options=-Djpackage.app-version=1.2.3000\n"
+                "java-options=--add-modules=javafx.controls\n",
+                encoding="utf-8")
+        return image
+
+    def local_java_release(self):
+        (self.jdk / "release").write_text('JAVA_VERSION="25.0.5.1"\n', encoding="utf-8")
+
+    def test_msix_refresh_replaces_the_payload_and_keeps_the_base_runtime(self):
+        self.configure_msix()
+        path = self.root / "packaging.toml"
+        path.write_text(path.read_text() + '\n[build]\nmode = "classpath"\njar = "build/libs/sample.jar"\n'
+                                             'dependencies = "build/dependencies/*.jar"\n', encoding="utf-8")
+        self.local_java_release()
+        self.jar()
+        self.jar("build/dependencies/library.jar")
+        self.jar("build/dependencies/javafx-controls-25.0.1-win.jar")
+        image = self.refresh_base()
+        makemsix = self.root / "makemsix"
+        makemsix.touch()
+        builder = self.builder(platform="linux")
+        calls, staged = [], {}
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if "makemsix" in Path(command[0]).name:
+                source = Path(command[command.index("-d") + 1])
+                staged["names"] = {p.name for p in (source / "app").iterdir()}
+                staged["cfg"] = (source / "app/Sample.cfg").read_text(encoding="utf-8")
+                staged["release"] = (source / "runtime/release").read_text(encoding="utf-8")
+                staged["exe"] = (source / "Sample.exe").read_text(encoding="utf-8")
+                Path(command[command.index("-p") + 1]).write_text("msix")
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch.dict(os.environ, {"MAKEMSIX": str(makemsix)}), patch.object(builder, "run", side_effect=run):
+            output = builder.package("msix", app_image=image, refresh_app=True)
+        self.assertEqual(output, self.root / "dist/Sample-1.2.3.0.msix")
+        self.assertTrue(any("gradlew" in " ".join(command) for command in calls))
+        self.assertEqual(staged["names"], {"app.jar", "library.jar", "Sample.cfg"})
+        self.assertEqual([line for line in staged["cfg"].splitlines() if line.startswith("app.classpath")],
+                         ["app.classpath=$APPDIR\\app.jar", "app.classpath=$APPDIR\\library.jar"])
+        self.assertIn("app.mainclass=example.Main", staged["cfg"])
+        self.assertIn("java-options=-Djpackage.app-version=1.2.3", staged["cfg"])
+        self.assertIn("java-options=--add-modules=javafx.controls", staged["cfg"])
+        self.assertEqual(staged["release"], 'JAVA_VERSION="25.0.5.1"\nMODULES="javafx.controls javafx.graphics java.base"\n')
+        self.assertEqual(staged["exe"], "launcher")
+        self.assertFalse(builder.workspace("msix").exists())
+
+    def test_msix_refresh_rejects_an_incompatible_base(self):
+        self.configure_msix()
+        self.local_java_release()
+        makemsix = self.root / "makemsix"
+        makemsix.touch()
+        builder = self.builder(platform="linux")
+        with patch.dict(os.environ, {"MAKEMSIX": str(makemsix)}):
+            image = self.refresh_base(java="21.0.4")
+            with self.assertRaisesRegex(ValueError, "Java 21"):
+                builder.package("msix", app_image=image, refresh_app=True)
+            image = self.refresh_base(modules=("java.base", "javafx.graphics"))
+            with self.assertRaisesRegex(ValueError, "javafx.controls"):
+                builder.package("msix", app_image=image, refresh_app=True)
+            image = self.refresh_base(cfg=False)
+            with self.assertRaisesRegex(ValueError, "exactly one"):
+                builder.package("msix", app_image=image, refresh_app=True)
+            image = self.refresh_base()
+            (image / "runtime/release").unlink()
+            with self.assertRaisesRegex(ValueError, "runtime/release"):
+                builder.package("msix", app_image=image, refresh_app=True)
+
+    def test_msix_refresh_requires_an_existing_application_image(self):
+        self.configure_msix()
+        with self.assertRaisesRegex(ValueError, "--refresh-app requires --app-image"):
+            self.builder(platform="linux").package("msix", refresh_app=True)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            result = main(["--project", str(self.root), "build", "msix", "--refresh-app"])
+        self.assertEqual(result, 1)
+        self.assertIn("--refresh-app requires --app-image", stderr.getvalue())
+
+    def test_msix_refresh_dry_run_rebuilds_only_the_application_payload(self):
+        self.configure_msix()
+        self.local_java_release()
+        makemsix = self.root / "makemsix"
+        makemsix.touch()
+        image = self.refresh_base()
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), patch.dict(os.environ, {"MAKEMSIX": str(makemsix)}), \
+                patch("subprocess.run", side_effect=AssertionError("must not run")):
+            result = main(["--project", str(self.root), "build", "msix", "--app-image", str(image),
+                           "--refresh-app", "--dry-run", "--platform", "linux"])
+        self.assertEqual(result, 0)
+        commands = json.loads(stdout.getvalue())
+        self.assertIn("gradlew", " ".join(commands["gradle"]))
+        self.assertNotIn("jlink", commands)
+        self.assertNotIn("jpackage", commands)
+        self.assertIn("makemsix", commands["msix"][0])
+
+    def test_reusable_workflow_builds_and_releases_msix(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/package-javafx.yml").read_text()
+        self.assertIn("kind: msix", workflow)
+        self.assertIn("dist/*.msix", workflow)
+        self.assertIn("artifacts/**/*.msix", workflow)
+
+    def test_msix_dry_run_prints_manifest_and_packer_command(self):
+        self.configure_msix()
+        makemsix = self.root / "makemsix"
+        makemsix.touch()
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), patch.dict(os.environ, {"MAKEMSIX": str(makemsix)}), \
+                patch("subprocess.run", side_effect=AssertionError("must not run")):
+            result = main(["--project", str(self.root), "build", "msix", "--dry-run", "--platform", "windows"])
+        self.assertEqual(result, 0)
+        commands = json.loads(stdout.getvalue())
+        self.assertIn('Name="Example.Sample"', commands["manifest"])
+        self.assertIn("makemsix", commands["msix"][0])
+        self.assertIn("jpackage", commands["jpackage"][0])
+        self.assertFalse((self.root / ".packaging").exists())
 
 
 class WorkspaceMigrationTests(unittest.TestCase):
