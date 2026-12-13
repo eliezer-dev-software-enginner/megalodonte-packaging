@@ -67,6 +67,17 @@ Artifact, staging and output paths resolve from the application root, independen
 
 `[microsoft_store]` declares the product identity written to `AppxManifest.xml` and the PNG copied into `Assets/`. `identity_name`, `publisher` and `publisher_display_name` are required for `build msix`; the publisher starts with `CN=` or `O=`. `language` defaults to `en-US`, `architecture` to `x64`, and `logo` to a PNG `icon_linux`/`icon_windows`. The packer does not sign the MSIX; Store submission associates the package with the identity registered in Partner Center. `makeappx` (Windows SDK) and `makemsix` are external tools and must be installed and discoverable through `PATH`, `MAKEMSIX` or `MAKEAPPX`. The `megalodonte` CLI writes fictional placeholder values to a new project; replace them before publishing.
 
+Windows runners already have `makeappx` in the installed SDK. To obtain `makemsix` on Linux, build Microsoft's [msix-packaging](https://github.com/microsoft/msix-packaging) with `clang`, `cmake`, `make`, `zlib1g-dev`, `libssl-dev` and `libicu-dev`:
+
+```sh
+git clone https://github.com/microsoft/msix-packaging.git
+cd msix-packaging
+./makelinux.sh --pack --skip-tests --skip-samples
+ln -sf "$PWD/.vs/bin/makemsix" ~/.local/bin/makemsix
+```
+
+The `--pack` flag is required; without it the binary has no `pack` command. With ICU 78 or newer the build also needs `CMAKE_CXX_STANDARD 17` in both `CMakeLists.txt` and `lib/xerces/CMakeLists.txt`, because the ICU headers use `std::is_same_v` and `std::u16string_view`; the upstream C++14 default fails to compile.
+
 ## Build modes
 
 - `fat-jar`: one application JAR, usually built with Shadow.

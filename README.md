@@ -17,7 +17,7 @@ The [codebase guide](docs/CODEBASE.md) maps each Python module to its responsibi
 
 Cross-packaging is not supported. The JavaFX SDK version must match the application's `packaging.toml`. The library has no Python runtime dependencies.
 
-MSIX is produced from the native Windows application image, without an intermediate MSI or `msiextract`. On a non-Windows host, `build msix --app-image DIR` packs an existing Windows application image with `makemsix` or `makeappx`; it does not cross-build the runtime.
+MSIX is produced from the native Windows application image, without an intermediate MSI or `msiextract`. On a non-Windows host, `build msix --app-image DIR` packs an existing Windows application image with `makemsix` or `makeappx`; it does not cross-build the runtime. [The configuration reference](docs/CONFIGURATION.md#microsoft-store-identity) describes how to build `makemsix` on Linux.
 
 The application repository needs a `packaging.toml` and a build that produces the configured application JAR or distribution. A Gradle wrapper (`gradlew` on Linux or `gradlew.bat` on Windows) must be in the application root or an ancestor directory. Set `JAVA_HOME` to a complete JDK and configure the JavaFX SDK through `javafx.sdk` or `JAVAFX_MODULES_HOME` as described in the [configuration reference](docs/CONFIGURATION.md). Flatpak builds also require an existing manifest declared in `packaging.toml`.
 
