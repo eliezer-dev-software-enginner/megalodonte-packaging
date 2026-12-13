@@ -88,6 +88,8 @@ megalodonte-package --project . build msix --app-image /path/to/windows-app-imag
 
 The refresh requires an image with `runtime/release` and exactly one `app/*.cfg`. It refuses an image whose runtime lacks `javafx.controls` or whose Java major version differs from the local JDK. The launcher classpath is regenerated from the staged JARs, JavaFX JARs are excluded, `jpackage.app-version` is updated to the current version and the other `[JavaOptions]` entries are preserved. The runtime still comes from the base image, so recreate that image on Windows whenever the JDK or JavaFX version changes.
 
+Applications commonly keep the image under `static/windows/<base>/` and exclude the binaries from Git. Relative `--app-image` paths resolve from the current directory, so run the command from the project root.
+
 ## Build modes
 
 - `fat-jar`: one application JAR, usually built with Shadow.
