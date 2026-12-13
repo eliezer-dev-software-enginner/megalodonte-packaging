@@ -28,7 +28,7 @@ DEPENDENCIES = {
     ),
     "disgust": (
         "disgust-components",
-        ["publishToMavenLocal", ":disgust-icons:publishToMavenLocal"],
+        ["publishToMavenLocal", ":desktop:icons:publishToMavenLocal"],
     ),
     "simple-clipboard": (
         "megalodonte-simple-clipboard",

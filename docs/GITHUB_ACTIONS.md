@@ -38,7 +38,8 @@ Only declare extra dependencies that the application actually uses. Supported na
 The `dependencies` input accepts registered aliases, not repository URLs or
 Maven coordinates. For example, `disgust` maps to the public
 [`disgust-components`](https://github.com/eliezer-dev-software-enginner/disgust-components)
-repository; the preparer publishes both its main artifact and `disgust-icons`.
+repository; the preparer publishes both its main artifact and the nested
+`disgust-icons` module (`:desktop:icons`).
 
 ### Future consideration: Gradle repository URLs
 
