@@ -13,9 +13,11 @@ The [codebase guide](docs/CODEBASE.md) maps each Python module to its responsibi
 | Build host | Outputs | Required tools |
 | --- | --- | --- |
 | Linux | AppImage, DEB, Flatpak, application image | Python 3.11+, JDK with JMODs, matching JavaFX SDK; AppImage needs `appimagetool`, DEB needs `fakeroot`, Flatpak needs `flatpak` and `flatpak-builder` |
-| Windows | MSI | Python 3.11+, JDK with JMODs, matching JavaFX SDK, WiX Toolset |
+| Windows | MSI, MSIX | Python 3.11+, JDK with JMODs, matching JavaFX SDK, WiX Toolset for MSI; MSIX needs `makeappx` (Windows SDK) or `makemsix` |
 
 Cross-packaging is not supported. The JavaFX SDK version must match the application's `packaging.toml`. The library has no Python runtime dependencies.
+
+MSIX is produced from the native Windows application image, without an intermediate MSI or `msiextract`. On a non-Windows host, `build msix --app-image DIR` packs an existing Windows application image with `makemsix` or `makeappx`; it does not cross-build the runtime.
 
 The application repository needs a `packaging.toml` and a build that produces the configured application JAR or distribution. A Gradle wrapper (`gradlew` on Linux or `gradlew.bat` on Windows) must be in the application root or an ancestor directory. Set `JAVA_HOME` to a complete JDK and configure the JavaFX SDK through `javafx.sdk` or `JAVAFX_MODULES_HOME` as described in the [configuration reference](docs/CONFIGURATION.md). Flatpak builds also require an existing manifest declared in `packaging.toml`.
 
@@ -29,6 +31,8 @@ megalodonte-package --project . show
 megalodonte-package --project . build appimage --run
 megalodonte-package --project . build deb
 megalodonte-package --project . build msi --dry-run --platform windows
+megalodonte-package --project . build msix --dry-run --platform windows
+megalodonte-package --project . build msix --app-image /path/to/windows-app-image
 ```
 
 Use an absolute application path from any working directory:
@@ -48,12 +52,14 @@ megalodonte-package --project . build app-image
 megalodonte-package --project . build deb
 megalodonte-package --project . build msi
 megalodonte-package --project . build msi --profile store
+megalodonte-package --project . build msix
+megalodonte-package --project . build msix --app-image /path/to/windows-app-image
 megalodonte-package --project . build flatpak --install-flatpak
 megalodonte-package --project . version patch
 megalodonte-package --project . version release 1.2.0
 ```
 
-Profiles must be declared by the application. `--dry-run` prints commands without building, deleting files or reading credentials. `--platform windows|linux` is available only with `--dry-run`. `--skip-build` reuses a Gradle output; `--smoke-test` briefly launches the generated runtime; `--keep-work` retains staging. `--open` opens the output directory outside CI. `--run` launches an AppImage and writes `dist/appimage-run.log`. `--install-flatpak` explicitly allows local installation; the default only builds.
+Profiles must be declared by the application. `--dry-run` prints commands without building, deleting files or reading credentials. `--platform windows|linux` is available only with `--dry-run`. `--skip-build` reuses a Gradle output; `--smoke-test` briefly launches the generated runtime; `--keep-work` retains staging. `--open` opens the output directory outside CI. `--run` launches an AppImage and writes `dist/appimage-run.log`. `--install-flatpak` explicitly allows local installation; the default only builds. `--app-image` is available only for `msix` and packs an existing Windows application image instead of building a new one.
 
 `version patch` increments `appPatch` in the application's `gradle.properties`. `version release X.Y.Z` sets `appVersion` and resets `appPatch` to zero in that file.
 
@@ -78,6 +84,8 @@ the packaged runtime.
 
 An application owns `packaging.toml` (`schema_version = 1`). It declares its name, main class, build mode, JavaFX version, icons, runtime modules, native exclusions, package metadata and optional profiles. Version and vendor can also come from `gradle.properties`. See [the configuration reference](docs/CONFIGURATION.md) and [migration notes](docs/MIGRATION.md).
 
+For MSIX, declare `[microsoft_store]` with the product identity. The packer copies the `microsoft_store.logo` (or a PNG application icon) into the five Microsoft Store asset names and writes `AppxManifest.xml` from those declared values.
+
 ```python
 from pathlib import Path
 from megalodonte_packaging import Packager, load_config
@@ -90,11 +98,11 @@ The pipeline accepts a fat JAR or a distribution with separate dependency JARs. 
 
 Staging is confined to `.packaging/<kind>-<profile>/` under the application root. Outputs go to `dist/`; building one format does not remove the others. Rebuilding the same installer replaces that file. An existing application-image directory must be removed explicitly. Failures keep staging for diagnosis.
 
-For MSI, the three-field installer version maps `major.minor.micro` plus an optional patch to `major.minor.(micro*1000+patch)`. The business version and file name retain the original application version. Applications can override `windows.installer_version` when needed.
+For MSI, the three-field installer version maps `major.minor.micro` plus an optional patch to `major.minor.(micro*1000+patch)`. The business version and file name retain the original application version. Applications can override `windows.installer_version` when needed. MSIX uses four components, `major.minor.micro.patch`, each at most 65535, because that is the only format the Store accepts.
 
 ## Continuous integration
 
-The reusable [JavaFX package workflow](.github/workflows/package-javafx.yml) defines DEB and MSI jobs on GitHub-hosted Linux and Windows runners. Its AppImage job uses the `appimage` runner label, which requires an available runner with that label. Applications call the workflow from their own repository; `MEGALODONTE_PACKAGING_SOURCE` can point to a pinned Git revision or a published wheel. Without that variable, the workflow installs this repository's `main` branch. The workflow uses the WiX version available on the Windows runner, avoiding a downgrade of an already installed toolset. See [GitHub Actions integration](docs/GITHUB_ACTIONS.md).
+The reusable [JavaFX package workflow](.github/workflows/package-javafx.yml) defines DEB, MSI and MSIX jobs on GitHub-hosted Linux and Windows runners. Its AppImage job uses the `appimage` runner label, which requires an available runner with that label. Applications call the workflow from their own repository; `MEGALODONTE_PACKAGING_SOURCE` can point to a pinned Git revision or a published wheel. Without that variable, the workflow installs this repository's `main` branch. The workflow uses the WiX version available on the Windows runner, avoiding a downgrade of an already installed toolset, and locates `makeappx` in the installed Windows SDK for MSIX. See [GitHub Actions integration](docs/GITHUB_ACTIONS.md).
 
 ## Tests
 

@@ -49,9 +49,23 @@ jpackage_args = []
 
 [flatpak]
 manifest = "flatpak/com.example.App.yml"
+
+# microsoft store - Product identity:
+[microsoft_store]
+identity_name = "Example.Launcher"
+publisher = "CN=11111111-1111-1111-1111-111111111111"
+publisher_display_name = "Example Company"
+# Optional; a PNG copied into the five Microsoft Store asset names.
+# logo = "src/main/resources/icon.png"
+language = "pt-BR"
+architecture = "x64"
 ```
 
 Artifact, staging and output paths resolve from the application root, independent of the invocation directory. Icon paths and JAR globs cannot escape that root. Packaging with `jlink`/`jpackage` requires an external JavaFX SDK; normal Gradle execution and `megalodonte dev` do not. Set the packaging SDK through `javafx.sdk` or `JAVAFX_MODULES_HOME`; the latter must contain `<platform>-<version>/lib`. The variable is named `JAVAFX_MODULES_HOME`, not `JAVAFX_MODULES`. The library also searches ancestor `java_fx_modules` directories in a workspace. `JAVA_HOME` must point to a complete JDK; a path ending in `bin` is normalized. On Windows, a JDK 25 under Program Files is a fallback when Java is not on `PATH`. WiX 3 can be discovered under Program Files or supplied through `WIX_HOME`/`PATH`.
+
+## Microsoft Store identity
+
+`[microsoft_store]` declares the product identity written to `AppxManifest.xml` and the PNG copied into `Assets/`. `identity_name`, `publisher` and `publisher_display_name` are required for `build msix`; the publisher starts with `CN=` or `O=`. `language` defaults to `en-US`, `architecture` to `x64`, and `logo` to a PNG `icon_linux`/`icon_windows`. The packer does not sign the MSIX; Store submission associates the package with the identity registered in Partner Center. `makeappx` (Windows SDK) and `makemsix` are external tools and must be installed and discoverable through `PATH`, `MAKEMSIX` or `MAKEAPPX`. The `megalodonte` CLI writes fictional placeholder values to a new project; replace them before publishing.
 
 ## Build modes
 
@@ -82,7 +96,7 @@ The packaging configuration does not accept `runtime.environment_properties`. Ne
 
 ## Versioning
 
-`appVersion` has three numeric components. A nonnegative `appPatch` in `gradle.properties` adds a fourth business-version component when greater than zero. MSI maps its third installer component to `micro*1000+patch`; `major` and `minor` must be at most 255, the mapped component at most 65535, and `patch` below 1000. Override `installer_version` only with a compatible upgrade strategy. Do not change an already distributed application's `upgrade_uuid` without a migration plan.
+`appVersion` has three numeric components. A nonnegative `appPatch` in `gradle.properties` adds a fourth business-version component when greater than zero. MSI maps its third installer component to `micro*1000+patch`; `major` and `minor` must be at most 255, the mapped component at most 65535, and `patch` below 1000. MSIX uses all four components, `major.minor.micro.patch`, and each must be at most 65535. Override `installer_version` only with a compatible upgrade strategy. Do not change an already distributed application's `upgrade_uuid` without a migration plan.
 
 ## Additional launchers and Flatpak
 

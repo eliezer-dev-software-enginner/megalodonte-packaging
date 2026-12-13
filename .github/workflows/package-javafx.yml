@@ -41,6 +41,9 @@ jobs:
             platform: appimage
             kind: appimage
           - os: windows-latest
+            platform: msix
+            kind: msix
+          - os: windows-latest
             platform: windows
             kind: msi
     runs-on: ${{ matrix.os }}
@@ -82,7 +85,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb fakeroot
       - name: Install WiX
-        if: runner.os == 'Windows'
+        if: matrix.kind == 'msi'
         shell: pwsh
         run: choco install wixtoolset -y
       - name: Download JavaFX SDKs
@@ -128,6 +131,7 @@ jobs:
           path: |
             ${{ inputs.project-directory }}/dist/*.deb
             ${{ inputs.project-directory }}/dist/*.msi
+            ${{ inputs.project-directory }}/dist/*.msix
             ${{ inputs.project-directory }}/dist/*.AppImage
           if-no-files-found: error
 
@@ -150,5 +154,6 @@ jobs:
           files: |
             artifacts/**/*.deb
             artifacts/**/*.msi
+            artifacts/**/*.msix
             artifacts/**/*.AppImage
           fail_on_unmatched_files: true
