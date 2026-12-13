@@ -62,6 +62,8 @@ class CiTests(unittest.TestCase):
             ":desktop:icons:publishToMavenLocal",
             disgust_tasks,
         )
+        self.assertIn(":desktop:publishToMavenLocal", disgust_tasks)
+        self.assertNotIn("publishToMavenLocal", disgust_tasks)
 
         # Simple Clipboard is published after Disgust.
         clipboard_tasks = run.call_args_list[
