@@ -5,7 +5,7 @@ The reusable [package-javafx.yml](../.github/workflows/package-javafx.yml) workf
 For a new application, create `packaging.toml`, then generate the caller before the first commit. A local script adapter is optional; the shared CLI accepts `--project` directly:
 
 ```bash
-python tools/configure_client_actions.py --project /path/to/app --artifact my-application --dependencies 'script-app'
+python tools/configure_client_actions.py --project /path/to/app --artifact my-application --dependencies 'disgust'
 ```
 
 The generator refuses to overwrite an existing workflow unless `--force` is given. Register the application in the workspace manifest and run `python tools/verify-workspace.py`; that audit rejects packaged applications with no Actions caller. The historical `--workspace` mode is only for replaying the original migration.
@@ -26,20 +26,20 @@ jobs:
     with:
       project-directory: .
       artifact-name: my-application
-      dependencies: 'jsonc-ui'
+      dependencies: 'disgust'
       release: true
       smoke-test: true
 ```
 
-Only declare extra dependencies that the application actually uses. Supported names are `pack-utilities`, `disgust`, `jsonc-ui`, `script-app` and `simple-clipboard`. `disgust` implies `pack-utilities`; `script-app` implies `jsonc-ui`. The `prepare` command clones and publishes the six desktop framework libraries in dependency order, then clones and publishes selected extra dependencies. The separate portable reactivity library is not part of desktop CI. CI sets `ORG_GRADLE_PROJECT_useLocalSources=false` to avoid accidentally depending on a developer's adjacent checkout.
-
-**Deprecated:** `jsonc-ui` and `script-app` are legacy aliases kept only for existing JSONC applications. `megalodonte-jsonc-ui` receives no fixes; new and migrated projects must use native mode.
+Only declare extra dependencies that the application actually uses. Supported names are `pack-utilities`, `disgust` and `simple-clipboard`. `disgust` implies `pack-utilities`. The `prepare` command clones and publishes the six desktop framework libraries in dependency order, then clones and publishes selected extra dependencies. The separate portable reactivity library is not part of desktop CI. CI sets `ORG_GRADLE_PROJECT_useLocalSources=false` to avoid accidentally depending on a developer's adjacent checkout.
 
 The `dependencies` input accepts registered aliases, not repository URLs or
 Maven coordinates. For example, `disgust` maps to the public
 [`disgust-components`](https://github.com/eliezer-dev-software-enginner/disgust-components)
-repository; the preparer publishes both its main artifact and the nested
-`disgust-icons` module (`:desktop:icons`).
+repository; the preparer publishes its desktop artifact and the nested
+`disgust-icons` module (`:desktop:icons`). It calls the two desktop tasks
+explicitly so Gradle does not also publish the Android module, which depends
+on `megalodonte-base-android` and is unrelated to JavaFX packaging.
 
 ### Future consideration: Gradle repository URLs
 

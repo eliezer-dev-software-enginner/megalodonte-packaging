@@ -23,10 +23,27 @@ The application repository needs a `packaging.toml` and a build that produces th
 
 ## Workspace use
 
-Install this checkout once and run the shared command from any application repository with `packaging.toml`:
+### Install
+
+Requires Python 3.11 or later. Install the `megalodonte-package` command once with [pipx](https://pipx.pypa.io/), from the root of this checkout:
 
 ```sh
-python -m pip install -e /path/to/megalodonte-packaging
+sudo apt install pipx
+pipx install --editable .
+pipx ensurepath
+```
+
+Restart the terminal if `~/.local/bin` was newly added to `PATH`, then check with `megalodonte-package --help`. The editable installation picks up source changes automatically; run `pipx reinstall megalodonte-packaging` only when entry points or metadata change.
+
+Do not run `python -m pip install` with the system Python on Debian or Ubuntu: it fails with `externally-managed-environment` (PEP 668). A virtual environment works too (`python3 -m venv .venv && .venv/bin/pip install -e .`), but the command is then available only while that environment is active.
+
+Generated projects run the library through `scripts/package.py`. Inside the `megalodonte-world` workspace it loads `framework/megalodonte-packaging/src` directly and needs no installation. Elsewhere it uses the directory in `MEGALODONTE_PACKAGING_HOME`, or the `megalodonte-package` command installed above.
+
+### Run
+
+From any application repository with `packaging.toml`:
+
+```sh
 megalodonte-package --project . show
 megalodonte-package --project . build appimage --run
 megalodonte-package --project . build deb
